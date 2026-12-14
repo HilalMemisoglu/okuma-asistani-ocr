@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+ses_onbellek/
+kart_fotograflari/
+kart_fotograflari_temiz/
+kart_fotograflari_gercek/
+kart_test_sonuc/
+kart_test_sonuc.csv
+ses_testi/
+ses_testi.csv
+samples/cikti_kutulu.png
+mtst200/
+mtst_sonuc.csv
+test_mtst.py
+desktop.ini
