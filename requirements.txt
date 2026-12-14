@@ -1,0 +1,8 @@
+opencv-python
+pytesseract
+syllabreak
+pyttsx3
+numpy
+flask
+edge-tts
+miniaudio
