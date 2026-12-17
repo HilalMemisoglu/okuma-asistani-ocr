@@ -23,18 +23,16 @@
 | **Voice** | Each syllable, then the whole word, in a natural Turkish voice (Microsoft *Emel*) |
 | **Highlight** | The syllable being spoken lights up yellow, the full word turns green |
 
-Built for children who are just learning to read. When the app is not confident, it asks to retake the photo instead of reading a wrong word.
+Built for children who are just learning to read. When nothing can be read, it asks to retake the photo.
 
 ## Results
 
-Tested on **242 word cards** cut from the Turkish Ministry of Education (MEB) 1st-grade reading book.
-
 | Test set | ✅ Correct | ⚠️ Wrong word | Not read | Avg. time |
 | --- | --- | --- | --- | --- |
-| Simulated phone photos *(table, tilt, shadow, blur)* | 76% | 5% | 19% | 2.0 s |
-| Clean crops | 74% | 3% | 23% | 2.3 s |
+| Simulated phone photos: 123 MEB cards never used for tuning | 91% | 2% | 7% | 1.0 s |
+| Real phone photos from the internet (printed text, 27 crops) | 52% | 19% | 30% | 1.8 s |
 
-> **Note:** Clean and photographed cards score almost the same, so the image-processing steps handle photo distortions well. Most remaining errors come from Tesseract on the MEB typeface, especially two-letter syllables (*ye*, *ip*) and ü/ş dots.
+Real photos are much harder than simulated ones. Thin book text is read well (*Sena, Atatürk, Nüket, Ülkü*); thick raised letters and coloured frames around syllables are the main failures. The real set is small, so treat that number as a rough estimate.
 
 ## How it works
 
@@ -51,7 +49,7 @@ flowchart LR
 
 - **Card detection:** colour distance from the table plus white-region detection, then perspective correction.
 - **Text mask:** text strokes are thin, pictures and shadows are wide; a morphological *closing* estimates the background and the difference is the text.
-- **Candidate search:** whole photo and card crops, dark and light text, rotations if needed; each result is scored by confidence, length and text size.
+- **Candidate search:** whole photo and card crops, rotations if needed; each result is scored by confidence, length and text size. If nothing is read, the largest text block is cut out and re-read as a single word.
 - **No dictionary:** words are filtered with Turkish word-shape rules (needs a vowel, no 4 consonants in a row), so unseen words can still be read.
 - **Voice:** every syllable is synthesised separately, silence is trimmed by energy, and the screen highlight is timed to the audio.
 
@@ -81,16 +79,17 @@ python test_kartlar.py [folder]     # OCR accuracy (file name = word, e.g. elma_
 python test_heceler.py [--dinle]    # syllabification + listening test
 ```
 
-## Limitations and next steps
+## Limitations
 
-- [ ] Two-letter syllables and ü/ş dots in the MEB typeface are often missed. **Next:** fine-tune Tesseract on the MEB *Temel Yazı* typeface.
-- [ ] Tested on cropped and simulated photos only. **Next:** a test set of real phone photos.
-- [ ] Printed text only, no handwriting. **Next:** compare with deep-learning OCR (EasyOCR, PaddleOCR).
-- [ ] The natural voice needs internet; offline it falls back to a system voice. **Next:** pre-download common syllables.
+- Thick raised letters and coloured syllable frames are not read in real photos.
+- About 1 in 5 real photos is read as a wrong word.
+- Printed text only; handwriting and outline letters are not read.
+- The natural voice needs internet; offline it falls back to a system voice.
+- Windows only (sound uses `winsound`) and runs on Flask's development server: fine for a demo, not for production.
 
 ## Credits
 
-- Test cards are from the MEB 1st-grade *İlk Okuma Yazma* book and are **not included** in this repository.
+- Test cards are from the MEB 1st-grade *İlk Okuma Yazma* book; real-photo tests use images found online. Neither is **included** in this repository.
 - Syllabification: [syllabreak](https://pypi.org/project/syllabreak/) · Voice: [edge-tts](https://github.com/rany2/edge-tts)
 
 **Hilal Memişoğlu**, Software Engineering student at Istanbul Aydın University
