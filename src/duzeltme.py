@@ -6,7 +6,8 @@ import cv2
 import numpy as np
 import pytesseract
 
-from src.postprocess import metin_temizle, turkce_kelimeye_benziyor
+from src.ocr_reader import DIL
+from src.postprocess import metin_temizle, turkce_kelimeye_benziyor, tr_kucuk
 
 _KENAR = 25
 _HEDEF_BOY = 70  # kesilen kelime bu yüksekliğe getirilir
@@ -23,7 +24,7 @@ def _cerceve(goruntu: np.ndarray) -> np.ndarray:
 
 def _tek_satir_oku(kesit: np.ndarray):
     """Kesiti tek satır olarak okur; tek ve Türkçe'ye benzeyen bir kelime çıkarsa (kelime, güven)."""
-    v = pytesseract.image_to_data(_cerceve(kesit), lang="tur", config="--psm 7",
+    v = pytesseract.image_to_data(_cerceve(kesit), lang=DIL, config="--psm 7",
                                   output_type=pytesseract.Output.DICT)
     parcalar = []
     for t, c in zip(v["text"], v["conf"]):
@@ -41,7 +42,7 @@ def _tek_satir_oku(kesit: np.ndarray):
 
 def _noktalari_ekle(kesit: np.ndarray, kelime: str) -> str:
     """Harflerin üstünde/altında ayrı küçük lekeler varsa eksik Türkçe işaretini ekler."""
-    satirlar = pytesseract.image_to_boxes(_cerceve(kesit), lang="tur", config="--psm 7").strip().splitlines()
+    satirlar = pytesseract.image_to_boxes(_cerceve(kesit), lang=DIL, config="--psm 7").strip().splitlines()
     harfler = []
     for satir in satirlar:
         p = satir.split()
@@ -104,3 +105,45 @@ def ana_kelimeleri_duzelt(kelimeler: list[dict], maske: np.ndarray, oran: float 
         if ikinci and ikinci[1] > k["guven"]:
             k["kelime"], k["guven"] = ikinci
         k["kelime"] = _noktalari_ekle(kesit, k["kelime"])
+
+
+def en_buyuk_yaziyi_oku(maske: np.ndarray, esik: float = 80.0):
+    """En büyük yazıyı kesip tek kelime olarak okur; emin değilse None döner."""
+    H, W = maske.shape
+    n, _, ist, _ = cv2.connectedComponentsWithStats(255 - maske, connectivity=8)
+    lekeler = [i for i in range(1, n) if ist[i, cv2.CC_STAT_AREA] > 20
+               and ist[i, cv2.CC_STAT_HEIGHT] < 0.5 * H and ist[i, cv2.CC_STAT_WIDTH] < 0.5 * W]
+    if not lekeler:
+        return None
+    en_uzun = max(lekeler, key=lambda i: ist[i, cv2.CC_STAT_HEIGHT])
+    boy = ist[en_uzun, cv2.CC_STAT_HEIGHT]
+    cy = ist[en_uzun, cv2.CC_STAT_TOP] + boy / 2
+    grup = [i for i in lekeler
+            if abs(ist[i, cv2.CC_STAT_TOP] + ist[i, cv2.CC_STAT_HEIGHT] / 2 - cy) < 1.2 * boy
+            and abs(ist[i, cv2.CC_STAT_LEFT] - ist[en_uzun, cv2.CC_STAT_LEFT]) < 4 * boy]
+    x0 = min(ist[i, cv2.CC_STAT_LEFT] for i in grup)
+    y0 = min(ist[i, cv2.CC_STAT_TOP] for i in grup)
+    x1 = max(ist[i, cv2.CC_STAT_LEFT] + ist[i, cv2.CC_STAT_WIDTH] for i in grup)
+    y1 = max(ist[i, cv2.CC_STAT_TOP] + ist[i, cv2.CC_STAT_HEIGHT] for i in grup)
+
+    olcek = _HEDEF_BOY / max(boy, 1)
+    kesit = cv2.resize(maske[y0:y1, x0:x1], None, fx=olcek, fy=olcek,
+                       interpolation=cv2.INTER_AREA if olcek < 1 else cv2.INTER_CUBIC)
+    _, kesit = cv2.threshold(kesit, 127, 255, cv2.THRESH_BINARY)
+
+    en_iyi = None
+    for psm in (7, 8):  # 7: tek satır, 8: tek kelime
+        v = pytesseract.image_to_data(_cerceve(kesit), lang=DIL, config=f"--psm {psm}",
+                                      output_type=pytesseract.Output.DICT)
+        for t, c in zip(v["text"], v["conf"]):
+            try:
+                c = float(c)
+            except (TypeError, ValueError):
+                continue
+            kelime = tr_kucuk(metin_temizle(t).replace(" ", ""))
+            if c >= esik and turkce_kelimeye_benziyor(kelime) and (en_iyi is None or c > en_iyi[1]):
+                en_iyi = (kelime, c)
+    if en_iyi is None:
+        return None
+    return {"ham_ocr": en_iyi[0], "kelime": en_iyi[0], "guven": en_iyi[1],
+            "x": int(x0), "y": int(y0), "w": int(x1 - x0), "h": int(y1 - y0)}

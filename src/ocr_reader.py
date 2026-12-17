@@ -17,13 +17,25 @@ for _yol in _OLASI_YOLLAR:
         pytesseract.pytesseract.tesseract_cmd = _yol
         break
 
+
+def _dil_sec() -> str:
+    """tur_meb modeli kuruluysa onu, değilse tur'u kullanır."""
+    try:
+        diller = pytesseract.get_languages(config="")
+    except Exception:
+        return "tur"
+    return "tur_meb" if "tur_meb" in diller else "tur"
+
+
+DIL = _dil_sec()
+
 _KENAR = 20  # Tesseract kenara yapışık yazıyı sevmez; beyaz çerçeve payı
 _IKI_HARF_MIN_GUVEN = 85.0  # iki harfli sonuçlar için daha yüksek güven eşiği
 
 
 def metin_ve_kutu_oku(
     islenmis_goruntu: np.ndarray,
-    dil: str = "tur",
+    dil: str = DIL,
     psm: int = 11,
     min_guven: float = 55.0,
 ) -> list[dict]:

@@ -8,7 +8,10 @@ from src.preprocess import (
     kart_adaylari, boyutlandir, yazi_maskesi, yazi_boyunu_ayarla, egimi_duzelt,
 )
 from src.ocr_reader import metin_ve_kutu_oku
-from src.duzeltme import ana_kelimeleri_duzelt
+from src.duzeltme import ana_kelimeleri_duzelt, en_buyuk_yaziyi_oku
+
+# sadece koyu yazı denenir; açık yazı modu kartlarda yanlış sonuç veriyordu
+YAZI_TIPLERI = (True,)
 
 _DONUSLER = {
     0: None,
@@ -78,10 +81,13 @@ def kelimeleri_oku(
 
     en_iyi = {"puan": -1.0, "kelimeler": [], "goruntu": bolgeler[0][1], "aday": "yok"}
     en_iyi_bolge = None  # (ad, bölge, koyu)
+    duz_maskeler = []  # tek kelime denemesinde tekrar kullanmak için
 
     def dene(ad, bolge, koyu, donus):
         nonlocal en_iyi, en_iyi_bolge
         puan, kelimeler, renkli, maske = _adayi_oku(bolge, koyu, donus, min_guven)
+        if donus == 0:
+            duz_maskeler.append((ad, koyu, renkli, maske))
         if donus != 0 and not _donuk_sonuc_guvenilir(kelimeler):
             return  # ters çevrilmiş kısa heceler başka hecelere benzer ("pa" -> "ed"); kabul etme
         if puan > en_iyi["puan"]:
@@ -97,10 +103,28 @@ def kelimeleri_oku(
 
     # Düz hâlde tüm adaylar
     for ad, bolge in bolgeler:
-        for koyu in (True, False):
+        for koyu in YAZI_TIPLERI:
             dene(ad, bolge, koyu, 0)
 
-    if donus_dene and not _yeterince_iyi(en_iyi["kelimeler"]):
+    # hiçbir şey okunamadıysa en büyük yazıyı tek kelime olarak oku
+    kesitten_okundu = False
+    if not en_iyi["kelimeler"]:
+        for ad, koyu, renkli, maske in duz_maskeler:
+            kelime = en_buyuk_yaziyi_oku(maske)
+            if kelime is None:
+                continue
+            puan = _puan([kelime], maske.shape[0])
+            if puan > en_iyi["puan"]:
+                en_iyi = {
+                    "puan": puan,
+                    "kelimeler": [kelime],
+                    "goruntu": renkli,
+                    "maske": maske,
+                    "aday": f"{ad}, {'koyu' if koyu else 'açık'} yazı, tek kelime kesiti",
+                }
+                kesitten_okundu = True
+
+    if donus_dene and not kesitten_okundu and not _yeterince_iyi(en_iyi["kelimeler"]):
         if en_iyi["kelimeler"] and en_iyi_bolge is not None:
             # Sadece en iyi bölge döndürülür (telefon yan/ters tutulduysa diye)
             ad, bolge, koyu = en_iyi_bolge
@@ -112,7 +136,7 @@ def kelimeleri_oku(
             # Düz hâlde hiçbir şey yok: hepsini döndürerek dene (süre sınırıyla)
             for donus in (90, 180, 270):
                 for ad, bolge in bolgeler:
-                    for koyu in (True, False):
+                    for koyu in YAZI_TIPLERI:
                         if time.time() - baslangic > zaman_siniri_sn:
                             break
                         dene(ad, bolge, koyu, donus)
